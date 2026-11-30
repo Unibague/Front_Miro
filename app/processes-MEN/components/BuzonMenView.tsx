@@ -45,6 +45,7 @@ type FilaProceso = {
   fecha_vencimiento: string | null;
   fecha_inicio: string | null;
   fecha_documento_par: string | null;
+  fecha_digitacion_saces: string | null;
   fecha_radicado_men: string | null;
 };
 
@@ -73,7 +74,7 @@ const PLANTILLAS_INFO: Record<ClavePlantilla, { titulo: string; descripcion: str
   },
   administradores: {
     titulo: "Para administradores",
-    descripcion: "Aviso automático al administrador 15 días antes de la fecha de inicio, con todas las fechas y la radicación.",
+    descripcion: "Aviso automático al administrador 15 días antes del inicio, con las fechas de digitación y radicación incluidas.",
     color: "violet",
     icon: IconShieldCheck,
   },
@@ -555,7 +556,7 @@ export default function BuzonMenView() {
           <Box>
             <Text fw={700}>Mensajes predeterminados</Text>
             <Text size="xs" c="dimmed">
-              Las fechas se toman del proceso RC o AV de cada programa. La radicación solo aparece en el mensaje para administradores.
+              Las fechas se toman del proceso RC o AV de cada programa. Digitación y radicación se incluyen en el mensaje para administradores.
             </Text>
           </Box>
         </Group>

@@ -23,6 +23,7 @@ export type PQRActivosViewProps = {
   programas: Program[];
   onUpdate: (updated: PQR) => void;
   onCerrar: (id: string) => void;
+  onEliminado?: (id: string) => void;
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -45,8 +46,11 @@ const TH_STYLE = {
 
 const normalizar = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar }: PQRActivosViewProps) {
+export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar, onEliminado }: PQRActivosViewProps) {
   const [confirmarCierreId, setConfirmarCierreId] = useState<string | null>(null);
+  const [pqrAEliminar, setPqrAEliminar] = useState<PQR | null>(null);
+  const [eliminando, setEliminando] = useState(false);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
   const [editModal, setEditModal] = useState<{
     pqr: PQR; field: string; label: string; multiline: boolean;
   } | null>(null);
@@ -66,6 +70,21 @@ export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar }: 
 
   const getNombrePrograma = (id?: string | null) =>
     id ? (programas.find(p => p._id === id)?.nombre ?? null) : null;
+
+  const eliminarPqr = async () => {
+    if (!pqrAEliminar || eliminando) return;
+    setEliminando(true);
+    setErrorEliminar(null);
+    try {
+      await axios.delete(`${process.env.NEXT_PUBLIC_API_URL}/pqr/${pqrAEliminar._id}`);
+      onEliminado?.(pqrAEliminar._id);
+      setPqrAEliminar(null);
+    } catch {
+      setErrorEliminar("No se pudo eliminar el PQR. Intenta de nuevo.");
+    } finally {
+      setEliminando(false);
+    }
+  };
 
   const abrirTexto = (pqr: PQR, field: string) => {
     setEditModal({ pqr, field, label: FIELD_LABELS[field] ?? field, multiline: false });
@@ -229,7 +248,7 @@ export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar }: 
                     <Table.Th style={{ ...TH_STYLE, textAlign: "center" }}>N° radicado</Table.Th>
                     <Table.Th style={{ ...TH_STYLE, textAlign: "center" }}>Medio</Table.Th>
                     <Table.Th style={{ ...TH_STYLE, textAlign: "center" }}>Fecha resp.</Table.Th>
-                    <Table.Th style={{ ...TH_STYLE, textAlign: "center", width: 210 }}>Acciones</Table.Th>
+                    <Table.Th style={{ ...TH_STYLE, textAlign: "center", width: 250 }}>Acciones</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -289,6 +308,14 @@ export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar }: 
                               onClick={() => setConfirmarCierreId(pqr._id)}>
                               Cerrar
                             </Button>
+                            {onEliminado && (
+                              <Tooltip label="Eliminar PQR" withArrow>
+                                <ActionIcon variant="subtle" color="red" size="lg" aria-label="Eliminar PQR"
+                                  onClick={() => { setErrorEliminar(null); setPqrAEliminar(pqr); }}>
+                                  <IconTrash size={17} />
+                                </ActionIcon>
+                              </Tooltip>
+                            )}
                           </Group>
                         </Table.Td>
                       </Table.Tr>
@@ -308,6 +335,24 @@ export default function PQRActivosView({ pqrs, programas, onUpdate, onCerrar }: 
         .men-editable:hover { background-color: var(--mantine-color-blue-light); }
         .men-fila-pqr:hover > td { background-color: var(--mantine-color-default-hover); }
       `}</style>
+
+      <Modal
+        opened={!!pqrAEliminar}
+        onClose={() => { if (!eliminando) setPqrAEliminar(null); }}
+        closeOnClickOutside={!eliminando}
+        closeOnEscape={!eliminando}
+        withCloseButton={!eliminando}
+        title={<Text fw={700}>Eliminar PQR</Text>}
+        centered size="sm" radius="lg" zIndex={300}>
+        <Stack gap="md">
+          <Text size="sm">¿Eliminar <strong>{pqrAEliminar?.nombre_solicitud}</strong>? Esta acción no se puede deshacer.</Text>
+          {errorEliminar && <Text size="sm" c="red" role="alert">{errorEliminar}</Text>}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={eliminando} onClick={() => setPqrAEliminar(null)}>Cancelar</Button>
+            <Button color="red" loading={eliminando} leftSection={<IconTrash size={16} />} onClick={() => void eliminarPqr()}>Eliminar PQR</Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       <Modal
         opened={!!confirmarCierreId}

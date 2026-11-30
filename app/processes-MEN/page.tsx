@@ -2267,6 +2267,7 @@ const ProcessesMenPage = () => {
                       programas={programas}
                       onUpdate={handlePQRActualizado}
                       onCerrar={(id) => { void handlePQRCerrado(id); }}
+                      onEliminado={(id) => setPqrs(prev => prev.filter(p => p._id !== id))}
                     />
                   )}
                   {pqrSeccion === "historial" && (
