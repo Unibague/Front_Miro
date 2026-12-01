@@ -50,6 +50,7 @@ import dynamic from "next/dynamic";
 import { useSort } from "../../hooks/useSort";
 import ProducerUploadedTemplatesPage from "./uploaded/ProducerUploadedTemplates";
 import { usePeriod } from "@/app/context/PeriodContext";
+import { createScopedRequestGate } from "@/app/utils/scopedRequestGate";
 import {
   appendMissingFieldComments,
   applyFieldCommentNote,
@@ -206,6 +207,9 @@ const ProducerTemplatesPage = () => {
   const { selectedPeriodId } = usePeriod();
   const router = useRouter();
   const { data: session } = useSession();
+  const requestScope = JSON.stringify([selectedPeriodId, session?.user?.email]);
+  const templateRequests = useRef(createScopedRequestGate());
+  templateRequests.current.setScope(requestScope);
   const [templates, setTemplates] = useState<PublishedTemplate[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -286,6 +290,9 @@ const ProducerTemplatesPage = () => {
   // }, []);
   
   const fetchTemplates = async (page?: number, search?: string, filterByCategory?: string | null, limit?: number) => {
+    if (!session?.user?.email || !selectedPeriodId) return;
+    const isCurrentRequest = templateRequests.current.start(requestScope);
+    if (!isCurrentRequest()) return;
     try {
       const params: any = {
         email: session?.user?.email,
@@ -303,6 +310,7 @@ const ProducerTemplatesPage = () => {
         `${process.env.NEXT_PUBLIC_API_URL}/pTemplates/available`,
         { params }
       );
+      if (!isCurrentRequest()) return;
       if (response.data) {
         setTemplates(response.data.templates || []);
         setTotalPages(response.data.pages || 1);
@@ -310,6 +318,7 @@ const ProducerTemplatesPage = () => {
         setParticipantePendiente(response.data.participantePendiente === true);
       }
     } catch (error) {
+      if (!isCurrentRequest()) return;
       setTemplates([]);
       setPendingCount(0);
       setParticipantePendiente(false);
@@ -361,7 +370,14 @@ const ProducerTemplatesPage = () => {
   
 
   useEffect(() => {
-    console.log("ID de período seleccionado en la page:", selectedPeriodId);
+    setTemplates([]);
+    setPendingCount(0);
+    setTotalPages(1);
+    setParticipantePendiente(false);
+    setPage(1);
+  }, [selectedPeriodId, session?.user?.email]);
+
+  useEffect(() => {
     if (session?.user?.email && selectedPeriodId) {
       fetchTemplates(page, search, selectedCategory, pageSize);
       fetchUserDependencies();
@@ -396,22 +412,6 @@ const ProducerTemplatesPage = () => {
     const category = categoryOptions.find((option) => option.value === selectedCategory);
     return category?.label || "Categoría seleccionada";
   };
-
-  useEffect(() => {
-    if (session?.user?.email) {
-      fetchTemplates(page, search, selectedCategory, pageSize);
-    }
-  }, [page, session]);
-
-  useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      if (session?.user?.email) {
-        fetchTemplates(page, search, selectedCategory, pageSize);
-      }
-    }, 500);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [search]);
 
   useEffect(() => {
     if (templates.length === 0) {

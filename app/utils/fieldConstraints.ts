@@ -6,6 +6,14 @@ export interface ConstrainedField {
   max_length?: number;
 }
 
+// Misma regla que templateValidationPolicy del servidor, incluso para snapshots antiguos.
+export const isDateField = (field: ConstrainedField): boolean => {
+  const key = String(field.name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  return field.datatype !== 'Fecha Inicial / Fecha Final'
+    && (field.datatype === 'Fecha' || /^FECHA(?:_|$)/.test(key));
+};
+
 export const parseCommentMaxLength = (comment = ""): number | undefined => {
   const normalized = comment.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const match = normalized.match(/\b(?:alfabetico|alfanumerico|numerico)\s*\(\s*(\d+)\s*\)/i);
@@ -42,7 +50,7 @@ export const getFieldMaxLength = (field: ConstrainedField): number | undefined =
 export const getFieldContentType = (field: ConstrainedField & { name?: string }): string => {
   const key = String(field.name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
   if (key === 'CODIGO_CONVENIO') return 'alphanumeric';
-  if (field.datatype === 'Fecha' || field.datatype === 'Fecha Inicial / Fecha Final') return '';
+  if (isDateField(field) || field.datatype === 'Fecha Inicial / Fecha Final') return '';
   if (/^ID_PAIS_(FINANCIADOR|INSTITUCION_ASOCIADA|EXTRANJERO)$/.test(key)) return 'numeric';
   if (['DESCRIPCION_ACTIVIDAD', 'NOMBRE_ENTIDAD_FTE_INTERNAC', 'NOMBRE_ENTIDAD_FTE_INTERNACIONAL'].includes(key)) return 'alphanumeric';
   const comment = String(field.comment ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');

@@ -20,6 +20,66 @@ const { appendMissingFieldComments, patchNoteSize } = require('../app/utils/temp
 const { extractDropdownOptionsFromComment, withNoApplyOption } = require('../app/utils/validatorOptions.ts');
 const { getForeignCountryErrors } = require('../app/utils/foreignCountryRules.ts');
 
+test('matrículas permite incremento sobre IPC vacío en carga, formulario y Excel', async () => {
+  const { getEffectiveRequired } = require('../app/utils/requiredFields.ts');
+  const { getOnlineFieldError } = require('../app/utils/onlineValidation.ts');
+  const field = { name: 'PCTJ_INCREMENTO_ENCIMA_DEL_IPC', datatype: 'Decimal', required: true,
+    comment: 'Obligatorio gatario si REQUIERE JUSTIFICACION=SI. Numérico permite 2 decimales.' };
+  assert.equal(getEffectiveRequired(field), false);
+  assert.equal(getOnlineFieldError(field, ''), '');
+  assert.equal(getOnlineFieldError(field, 3.52), '');
+  assert.ok(getOnlineFieldError(field, 'abc'));
+  assert.equal(getEffectiveRequired({ ...field, name: 'PCTJ_INCREMENTO_MATRICULA' }), true);
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('VALORES_MATRICULA');
+  applyValidatorDropdowns({ workbook, worksheet: sheet, fields: [field], validators: [], endRow: 3 });
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(await workbook.xlsx.writeBuffer());
+  assert.equal(loaded.getWorksheet(1).getCell('A2').dataValidation.allowBlank, true);
+});
+
+test('fechas de profesor interacción y convenios usan reglas de fecha con metadatos numéricos antiguos', async () => {
+  const { getOnlineFieldError, parseOnlineDate } = require('../app/utils/onlineValidation.ts');
+  const { isDateField, acceptsFieldTextInput } = require('../app/utils/fieldConstraints.ts');
+  const fields = ['FECHA INICIAL (DD-MM-AA)', 'FECHA FINAL  (DD-MM-AA)',
+    'FECHA DE SUSCRIPCIÓN DE CONVENIOS', 'FECHA DE VENCIMIENTO DE CONVENIOS',
+    'FECHA_NACIMIENTO', ' fecha de expedición ', 'FECHA'].map(name => ({
+      name, datatype: 'Entero', content_type: 'numeric', max_length: 8,
+      dropdown_options: ['2021'], comment: 'Obligatorio, numérico (8).',
+    }));
+  for (const field of fields) {
+    assert.equal(isDateField(field), true);
+    for (const date of ['2021-01-13T00:00:00.000Z', '2031-01-13T00:00:00.000Z', '01-02-26', '30-06-2026', '29/02/2024', '2026-02-01']) {
+      assert.equal(getOnlineFieldError(field, date), '', `${field.name}: ${date}`);
+      assert.equal(acceptsFieldTextInput(field, date), true);
+    }
+    for (const date of ['31-02-2026', '29/02/2026', '01/02-26', 'texto', '2026']) {
+      assert.match(getOnlineFieldError(field, date), /fecha válida/);
+    }
+  }
+  assert.equal(parseOnlineDate('01-02-26').getMonth(), 1);
+  assert.equal(parseOnlineDate('01-02-26').getDate(), 1);
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet('Fechas');
+  applyValidatorDropdowns({ workbook, worksheet, fields, validators: [], endRow: 3 });
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(await workbook.xlsx.writeBuffer());
+  for (let col = 1; col <= fields.length; col++) {
+    const cell = loaded.getWorksheet('Fechas').getCell(2, col);
+    assert.equal(cell.dataValidation.type, 'date');
+    assert.equal(cell.numFmt, 'DD/MM/YYYY');
+  }
+  for (const name of ['AÑO', 'SEMESTRE', 'NUMERO_FECHAS', '# DE ENCUENTROS DURANTE EL PERIODO DE INTERACCIÓN']) {
+    const field = { name, datatype: 'Entero' };
+    assert.equal(isDateField(field), false);
+    assert.ok(getOnlineFieldError(field, '2026-02-01'));
+  }
+  const range = { name: 'FECHA_EVENTO', datatype: 'Fecha Inicial / Fecha Final' };
+  assert.equal(isDateField(range), false);
+  assert.equal(getOnlineFieldError(range, ['01-02-26', '30-06-26']), '');
+  assert.match(getOnlineFieldError(range, ['30-06-26', '01-02-26']), /anterior/);
+});
+
 test('Excel conserva validación de fecha al reconstruir listas y permite cero en financiación', async () => {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Actividades');

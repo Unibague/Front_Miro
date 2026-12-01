@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createScopedRequestGate } from "@/app/utils/scopedRequestGate";
 import {
   Container,
   Table,
@@ -175,6 +176,9 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
   const { selectedPeriodId } = usePeriod();
   const router = useRouter();
   const { data: session } = useSession();
+  const requestScope = JSON.stringify([selectedPeriodId, session?.user?.email]);
+  const templateRequests = useRef(createScopedRequestGate());
+  templateRequests.current.setScope(requestScope);
   const [templates, setTemplates] = useState<PublishedTemplate[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -307,6 +311,9 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
   };
 
   const fetchTemplates = async (page: number, search: string, filterByCategory?: string | null, limit?: number) => {
+    if (!session?.user?.email || !selectedPeriodId) return;
+    const isCurrentRequest = templateRequests.current.start(requestScope);
+    if (!isCurrentRequest()) return;
     try {
       const params: any = {
         email: session?.user?.email, 
@@ -328,6 +335,7 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
         `${process.env.NEXT_PUBLIC_API_URL}/pTemplates/uploaded`,
         { params }
       );
+      if (!isCurrentRequest()) return;
       
       console.log('Respuesta del backend:', response.data);
       if (response.data && response.data.templates && response.data.templates.length > 0) {
@@ -347,6 +355,7 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
         setProducerEndDate(undefined);
       }
     } catch (error) {
+      if (!isCurrentRequest()) return;
       setTemplates([]);
       setTotalPages(1);
     }
@@ -359,6 +368,13 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
       setPage(1); // Resetear a la primera página cuando cambie el tamaño
     }
   };
+
+  useEffect(() => {
+    setTemplates([]);
+    setTotalPages(1);
+    setProducerEndDate(undefined);
+    setPage(1);
+  }, [selectedPeriodId, session?.user?.email]);
 
   useEffect(() => {
     if (session?.user?.email) {
@@ -377,16 +393,6 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
     fetchTemplates(1, search, selectedCategory, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
-
-  useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      if (session?.user?.email) {
-        fetchTemplates(page, search, selectedCategory, pageSize);
-      }
-    }, 500);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [search]);
 
   const handleDownload = async (publishedTemplate: PublishedTemplate) => {
     // Obtener dep_code del usuario y plantilla fresca en paralelo

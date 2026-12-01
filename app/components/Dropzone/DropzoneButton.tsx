@@ -10,19 +10,12 @@ import { showNotification } from '@mantine/notifications';
 import Lottie from 'lottie-react';
 import successAnimation from "../../../public/lottie/success.json";
 import { endOfDayGMT5 } from '../DateConfig';
-import { isBlankRequiredValue } from '../../utils/requiredFields';
+import { getEffectiveRequired, isBlankRequiredValue } from '../../utils/requiredFields';
 import { getForeignCountryErrors } from '../../utils/foreignCountryRules';
+import { isDateField } from '../../utils/fieldConstraints';
 
 const isRequiredField = (field: any, skipComment = false): boolean => {
-  if (skipComment) return false;
-  // Override manual del admin: gana siempre, aunque el comentario diga "obligatorio".
-  if (field?.required_override) return false;
-  if (field?.required) return true;
-  const c = String(field?.comment ?? '').toLowerCase();
-  for (const w of ['obligatorio', 'obligatario']) {
-    if (c.includes(w) && !c.includes(`no ${w}`) && !new RegExp(`${w}\\s+si\\b`).test(c)) return true;
-  }
-  return false;
+  return !skipComment && getEffectiveRequired(field);
 };
 
 interface DropzoneButtonProps {
@@ -516,7 +509,7 @@ export function DropzoneButton({
       const fieldValidatorLookup: Record<string, Map<string, string>> = {};
 
       allFields.forEach((field: any) => {
-        fieldTypeMap[field.name] = field.datatype;
+        fieldTypeMap[field.name] = isDateField(field) ? 'Fecha' : field.datatype;
         if (field.multiple) return;
 
         let lookup = new Map<string, string>();

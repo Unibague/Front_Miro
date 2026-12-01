@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { normalizeAgreementCodeField } from "./fieldConstraints";
+import { normalizeAgreementCodeField, isDateField } from "./fieldConstraints";
 import JSZip from "jszip";
 import { applyExcelFieldValidation, applyExcelDatasetValidation, excelValidationFormula, highlightExcelValidation, compactExcelValidationFormulas } from "./excelFieldValidation";
 import { getEffectiveRequired } from "./requiredFields";
@@ -1520,7 +1520,7 @@ export const applyValidatorDropdowns = ({
 
   fields.forEach((field, fieldIndex) => {
     let options: string[] = isYesNoField(field) ? ['S', 'N'] : [];
-    if (['Fecha', 'Fecha Inicial / Fecha Final'].includes(field.datatype || '') || ['FECHA_INICIO', 'FECHA_FINAL', 'DESCRIPCION_ACTIVIDAD'].includes(normalizeCountryFieldName(field.name))) {
+    if (isDateField(field) || field.datatype === 'Fecha Inicial / Fecha Final' || normalizeCountryFieldName(field.name) === 'DESCRIPCION_ACTIVIDAD') {
       applyBaseRules(field, fieldIndex);
       return;
     }

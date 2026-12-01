@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { ConstrainedField, getFieldMaxLength, getFieldContentType, normalizeAgreementCodeField } from './fieldConstraints';
+import { ConstrainedField, getFieldMaxLength, getFieldContentType, normalizeAgreementCodeField, isDateField } from './fieldConstraints';
 import { getEffectiveRequired } from './requiredFields';
 import { isYesNoField } from './validatorOptions';
 import { normalizeCountryFieldName as keyOf } from './foreignCountryRules';
@@ -37,7 +37,7 @@ export const applyExcelFieldValidation = (cell: ExcelJS.Cell, field: ExcelRuleFi
   let validation: ExcelJS.DataValidation | undefined;
   const rules: string[] = [];
   let message = 'Revise el tipo, la longitud y los límites indicados para este campo.';
-  const date = field.datatype === 'Fecha' || ['FECHA_INICIO', 'FECHA_FINAL'].includes(key);
+  const date = isDateField(field);
   if (isYesNoField(field)) {
     validation = { ...base, type: 'list', formulae: ['"S,N"'], error: 'Seleccione únicamente S o N.' };
   } else if (date || field.datatype === 'Fecha Inicial / Fecha Final') {

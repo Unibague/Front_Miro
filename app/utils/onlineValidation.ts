@@ -1,4 +1,4 @@
-import { getFieldMaxLength, getFieldContentType, normalizeAgreementCodeField, ConstrainedField } from './fieldConstraints';
+import { getFieldMaxLength, getFieldContentType, normalizeAgreementCodeField, isDateField, ConstrainedField } from './fieldConstraints';
 import { buildFieldDropdownOptions, isYesNoField, resolveStoredSelectValue, withNoApplyOption } from './validatorOptions';
 import { isBlankRequiredValue } from './requiredFields';
 import { normalizeCountryFieldName as keyOf, isColombiaCountryOption } from './foreignCountryRules';
@@ -17,11 +17,11 @@ interface OnlineField extends ConstrainedField {
 export const isStrictOnlineDate = (value: unknown): boolean => {
   if (value instanceof Date) return !Number.isNaN(value.getTime());
   const text = String(value ?? '').trim();
-  const dmy = /^(\d{2})\/(\d{2})\/(\d{4}|\d{2})$/.exec(text);
+  const dmy = /^(\d{2})([/-])(\d{2})\2(\d{4}|\d{2})$/.exec(text);
   const iso = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(text);
   if (!dmy && !iso) return false;
-  const year = dmy ? Number(dmy[3]) + (dmy[3].length === 2 ? 2000 : 0) : Number(iso![1]);
-  const month = Number(dmy ? dmy[2] : iso![2]);
+  const year = dmy ? Number(dmy[4]) + (dmy[4].length === 2 ? 2000 : 0) : Number(iso![1]);
+  const month = Number(dmy ? dmy[3] : iso![2]);
   const day = Number(dmy ? dmy[1] : iso![3]);
   const parsed = new Date(Date.UTC(year, month - 1, day));
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
@@ -32,7 +32,7 @@ export const parseOnlineDate = (value: unknown): Date | null => {
   if (!isStrictOnlineDate(value)) return null;
   if (value instanceof Date) return value;
   const text = String(value).trim();
-  const parts = text.split('/');
+  const parts = /^\d{2}([/-])\d{2}\1(?:\d{4}|\d{2})$/.test(text) ? text.split(/[/-]/) : [];
   if (parts.length === 3) return new Date(Number(parts[2]) + (parts[2].length === 2 ? 2000 : 0), Number(parts[1]) - 1, Number(parts[0]));
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)!;
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
@@ -49,8 +49,7 @@ export const getOnlineFieldError = (field: OnlineField, value: unknown, catalog:
   if (noApply && text === '0') return '';
   const country = /^ID_PAIS_(FINANCIADOR|INSTITUCION_ASOCIADA|EXTRANJERO)$/.test(key);
   if (key === 'ID_PAIS_EXTRANJERO' && isColombiaCountryOption(value)) return 'Seleccione un país extranjero distinto de Colombia (170).';
-  const activityDate = ['FECHA_INICIO', 'FECHA_FINAL'].includes(key);
-  if (activityDate || field.datatype === 'Fecha') return isStrictOnlineDate(value) ? '' : 'Ingrese una fecha válida en formato DD/MM/AAAA o DD/MM/AA.';
+  if (isDateField(field)) return isStrictOnlineDate(value) ? '' : 'Ingrese una fecha válida en formato DD/MM/AAAA o DD-MM-AAAA (también se admiten años de dos dígitos).';
   const configured = buildFieldDropdownOptions(field);
   const options = withNoApplyOption(field.name, configured.length ? configured : catalog);
   if (country && !/^\d+$/.test(text) && !(options.length && /^\d+\s+-\s+\S/.test(text))) return 'Ingrese únicamente dígitos.';
@@ -80,8 +79,7 @@ export const getOnlineFieldError = (field: OnlineField, value: unknown, catalog:
   if (field.datatype === 'Fecha Inicial / Fecha Final') {
     if (!Array.isArray(value) || value.length !== 2 || !value.every(isStrictOnlineDate)) return 'Ingrese dos fechas válidas.';
     const timestamp = (date: unknown) => {
-      const parts = String(date).split('/');
-      return parts.length === 3 ? Date.UTC(Number(parts[2]) + (parts[2].length === 2 ? 2000 : 0), Number(parts[1]) - 1, Number(parts[0])) : new Date(String(date)).getTime();
+      return parseOnlineDate(date)!.getTime();
     };
     if (timestamp(value[0]) > timestamp(value[1])) return 'La fecha inicial debe ser anterior a la final.';
   }

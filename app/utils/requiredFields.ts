@@ -1,4 +1,5 @@
 type FieldRequirementSource = {
+  name?: string;
   required?: boolean;
   comment?: string | null;
   required_override?: boolean;
@@ -38,6 +39,8 @@ export const isRequiredComment = (comment: unknown): boolean => {
 };
 
 export const getEffectiveRequired = (field?: FieldRequirementSource | null): boolean => {
+  // Excepción de Valores de matrícula IES privadas, también para snapshots antiguos.
+  if (String(field?.name || '').trim().toUpperCase() === 'PCTJ_INCREMENTO_ENCIMA_DEL_IPC') return false;
   // Override manual del admin: gana siempre, sin importar `required` ni la
   // palabra "obligatorio" en el comentario.
   if (Boolean(field?.required_override)) return false;

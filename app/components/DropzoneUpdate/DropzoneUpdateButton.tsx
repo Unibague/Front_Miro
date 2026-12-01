@@ -11,6 +11,7 @@ import Lottie from 'lottie-react';
 import successAnimation from "../../../public/lottie/success.json";
 import { endOfDayGMT5 } from '../DateConfig';
 import { getEffectiveRequired, isBlankRequiredValue } from '../../utils/requiredFields';
+import { isDateField } from '../../utils/fieldConstraints';
 
 interface DropzoneButtonProps {
   pubTemId: string;
@@ -275,7 +276,7 @@ const handleFileDrop = async (files: File[]) => {
             if (colNumber === 0) return;
 
             const key = headers[colNumber - 1];
-            const tipo = fieldTypes[key];
+            const tipo = isDateField({ name: key, datatype: fieldTypes[key] }) ? 'Fecha' : fieldTypes[key];
             const multiple = fieldMultiples[key];
 
             if (!key || tipo === undefined) return;
@@ -329,10 +330,10 @@ const handleFileDrop = async (files: File[]) => {
                 case "Fecha Inicial / Fecha Final":
                   if (typeof parsedValue === 'object' && parsedValue !== null) {
                     parsedValue = normalizeExcelCellValue(parsedValue);
-                  } else {
-                    const dateValue = new Date(String(parsedValue));
-                    parsedValue = isNaN(dateValue.getTime()) ? String(parsedValue) : dateValue.toISOString();
                   }
+                  // Conservar fechas escritas: Date(string) interpreta DD-MM como MM-DD
+                  // y puede corregir silenciosamente fechas de calendario imposibles.
+                  parsedValue = String(parsedValue ?? '').trim();
                   break;
 
                 case "True/False":
