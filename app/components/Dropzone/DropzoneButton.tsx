@@ -13,6 +13,7 @@ import { endOfDayGMT5 } from '../DateConfig';
 import { getEffectiveRequired, isBlankRequiredValue } from '../../utils/requiredFields';
 import { getForeignCountryErrors } from '../../utils/foreignCountryRules';
 import { isDateField } from '../../utils/fieldConstraints';
+import { hasTemplateRecordData } from '../../utils/templateUtils';
 
 const isRequiredField = (field: any, skipComment = false): boolean => {
   return !skipComment && getEffectiveRequired(field);
@@ -709,16 +710,20 @@ export function DropzoneButton({
             }
           } else {
             const rowData: Record<string, any> = {};
+            const rawRowData: Record<string, unknown> = Object.fromEntries(
+              Array.from(allowedFields, name => [name, null])
+            );
             row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
               if (colNumber === 0) return;
               const rawKey = headers[colNumber - 1];
               if (!rawKey) return;
               const fieldName = normToField.get(_vNorm(rawKey));
               if (!fieldName) return;
+              rawRowData[fieldName] = normalizeExcelCellValue(cell.value);
               rowData[fieldName] = parseCellValue(cell, fieldName);
             });
             // Only push rows that have at least one recognized field
-            if (Object.keys(rowData).length > 0) {
+            if (hasTemplateRecordData(rawRowData)) {
               rows.push(sanitizeRow(rowData));
             }
           }

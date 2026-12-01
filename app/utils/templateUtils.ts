@@ -5,6 +5,7 @@ import { applyExcelFieldValidation, applyExcelDatasetValidation, excelValidation
 import { getEffectiveRequired } from "./requiredFields";
 import { withNoApplyOption, isYesNoField } from "./validatorOptions";
 import { normalizeCountryFieldName } from "./foreignCountryRules";
+import { getYearFromPeriodName, getSemesterFromPeriodName } from "./periodUtils";
 
 export const sanitizeSheetName = (name: string): string => {
   return name.replace(/[/\\?*[\]]/g, '').substring(0, 31);
@@ -2153,6 +2154,55 @@ export const clearTemplateWorkbookInputs = (
         if (cell.isMerged && cell.master.address !== cell.address) return;
         cell.value = null;
       });
+    });
+  });
+};
+
+const normalizePeriodField = (name: string): string => name.normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+
+// Una fila con solo los valores prellenados no constituye un registro.
+export const hasTemplateRecordData = (row: Record<string, unknown>): boolean => {
+  const entries = Object.entries(row);
+  const dataFields = entries.filter(([name]) => !['ANO', 'SEMESTRE'].includes(normalizePeriodField(name)));
+  return (dataFields.length ? dataFields : entries).some(([, value]) =>
+    value !== null && value !== undefined && String(value).trim() !== '');
+};
+
+export const prefillTemplateWorkbookPeriod = (
+  workbook: ExcelJS.Workbook,
+  sheets: WorkbookSheetWithFields[],
+  flatFields: FieldWithValidator[],
+  periodName?: string,
+  sheetNames?: ReadonlyMap<string, string>,
+  includeExistingData = false,
+  now = new Date()
+): void => {
+  const localDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit',
+  }).formatToParts(now);
+  const year = getYearFromPeriodName(periodName) ?? Number(localDate.find(part => part.type === 'year')?.value);
+  const semester = getSemesterFromPeriodName(periodName) ??
+    (Number(localDate.find(part => part.type === 'month')?.value) <= 6 ? 1 : 2);
+  const fallback = workbook.worksheets.find(sheet => sheet.state === 'visible' && !['_LISTAS', 'INFO'].includes(sheet.name.toUpperCase()));
+  const inputSheets = sheets.length ? sheets : (fallback ? [{ name: fallback.name, fields: flatFields }] : []);
+  inputSheets.forEach(sheet => {
+    const worksheet = workbook.getWorksheet(sheetNames?.get(sheet.name) || sheet.name);
+    if (!worksheet || worksheet.state !== 'visible' || ['INFO', '_LISTAS'].includes(worksheet.name.toUpperCase())) return;
+    const fields = sheet.fields || [];
+    const positions = fields.map((field, index) => getConfiguredFieldPosition(field, index, fields));
+    const headers = new Set(positions.map(({ col, headerRow }) => `${col}:${headerRow}`));
+    const endRow = includeExistingData ? worksheet.rowCount : Math.max(1000, worksheet.rowCount);
+    fields.forEach((field, index) => {
+      const name = normalizePeriodField(field.name);
+      if (!['ANO', 'SEMESTRE'].includes(name)) return;
+      const { col, headerRow } = positions[index];
+      for (let row = headerRow + 1; row <= endRow; row++) {
+        const cell = worksheet.getCell(row, col);
+        if (cell.isMerged || headers.has(`${col}:${row}`)) continue;
+        if (includeExistingData && cell.value !== null && cell.value !== '') continue;
+        cell.value = name === 'ANO' ? year : semester;
+      }
     });
   });
 };

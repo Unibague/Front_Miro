@@ -57,6 +57,7 @@ import {
   applyValidatorDropdowns,
   applyWorkbookSheetDropdowns,
   clearTemplateWorkbookInputs,
+  prefillTemplateWorkbookPeriod,
   ensureMissingWorkbookSheets,
   extractWorkbookCommentsFromBase64,
   fetchValidatorOptionsForFields,
@@ -684,6 +685,7 @@ const ProducerTemplatesPage = () => {
       reorderWorkbookSheets(workbook, workbookSheets.map((sheet) => sheet.name));
 
       if (!includeAllProducers) clearTemplateWorkbookInputs(workbook, workbookSheets, template.fields);
+      prefillTemplateWorkbookPeriod(workbook, workbookSheets, template.fields, publishedTemplate.period?.name, undefined, includeAllProducers);
       let buffer = await workbook.xlsx.writeBuffer();
       // Augmentar workbookSheets con comentarios del base64 original para campos sin comment explícito
       const augmentedForInjection = workbookSheets.map((sheet: any) => {
@@ -816,6 +818,7 @@ const ProducerTemplatesPage = () => {
       }
 
       if (!includeAllProducers) clearTemplateWorkbookInputs(workbook, workbookSheets, template.fields, sheetNameMap);
+      prefillTemplateWorkbookPeriod(workbook, workbookSheets, template.fields, publishedTemplate.period?.name, sheetNameMap, includeAllProducers);
       let buffer = await workbook.xlsx.writeBuffer();
       buffer = await injectWorkbookSheetHeaderComments(
         buffer,
@@ -991,6 +994,7 @@ if (field.multiple) {
     if (includeAllProducers) populateSheetWithData(worksheet, template.fields);
 
     if (!includeAllProducers) clearTemplateWorkbookInputs(workbook, [], template.fields);
+    prefillTemplateWorkbookPeriod(workbook, [], template.fields, publishedTemplate.period?.name, undefined, includeAllProducers);
     let buffer = await workbook.xlsx.writeBuffer();
     buffer = await injectWorkbookSheetHeaderComments(buffer, [
       { name: template.name, fields: template.fields },

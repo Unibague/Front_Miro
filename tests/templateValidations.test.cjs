@@ -509,6 +509,67 @@ test('ID_FUENTE_NACIONAL acepta la etiqueta exacta con o sin guion, no etiquetas
 });
 
 const { clearTemplateWorkbookInputs } = require('../app/utils/templateUtils.ts');
+const { prefillTemplateWorkbookPeriod, hasTemplateRecordData } = require('../app/utils/templateUtils.ts');
+
+test('plantillas prellenan todas las filas con el periodo publicado A o B al guardar el Excel', async () => {
+  for (const [period, year, semester] of [['2026A', 2026, 1], ['2026B', 2026, 2], ['2027A', 2027, 1]]) {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('Captura');
+    const fields = [{ name: 'AÑO' }, { name: 'SEMESTRE' }, { name: 'NOMBRE' }];
+    sheet.addRow(fields.map(field => field.name));
+    sheet.getCell('A2').note = 'Nota';
+    sheet.getCell('B2').dataValidation = { type: 'list', formulae: ['"1,2"'] };
+    prefillTemplateWorkbookPeriod(book, [], fields, period);
+    const saved = new ExcelJS.Workbook();
+    await saved.xlsx.load(await book.xlsx.writeBuffer());
+    const capture = saved.getWorksheet('Captura');
+    for (const row of [2, 500, 1000]) {
+      assert.equal(capture.getCell(row, 1).value, year);
+      assert.equal(capture.getCell(row, 2).value, semester);
+      assert.equal(capture.getCell(row, 3).value, null);
+    }
+    assert.equal(capture.getCell('A1').value, 'AÑO');
+    assert.ok(capture.getCell('A2').note);
+    assert.equal(capture.getCell('B2').dataValidation.type, 'list');
+  }
+});
+
+test('prellenado respeta posiciones, hojas auxiliares y datos ya cargados', () => {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('Ajustada');
+  sheet.getCell('C3').value = 'AÑO';
+  sheet.getCell('D3').value = 'SEMESTRE';
+  sheet.getCell('C4').value = 2025;
+  sheet.getCell('D4').value = 1;
+  sheet.getCell('E5').value = 'Registro';
+  const info = book.addWorksheet('INFO');
+  info.getCell('A2').value = 'Instrucciones';
+  const fields = [{ name: 'AÑO', column: 3, header_row: 3 }, { name: 'SEMESTRE', column: 4, header_row: 3 }];
+  prefillTemplateWorkbookPeriod(book, [{ name: 'Original', fields }, { name: 'INFO', fields: [{ name: 'AÑO' }] }], [], '2026B', new Map([['Original', 'Ajustada']]), true);
+  assert.equal(sheet.getCell('C3').value, 'AÑO');
+  assert.equal(sheet.getCell('C4').value, 2025);
+  assert.equal(sheet.getCell('D4').value, 1);
+  assert.equal(sheet.getCell('C5').value, 2026);
+  assert.equal(sheet.getCell('D5').value, 2);
+  assert.equal(sheet.rowCount, 5);
+  assert.equal(info.getCell('A2').value, 'Instrucciones');
+});
+
+test('sin nombre de periodo usa la fecha colombiana y no importa filas solo prellenadas', () => {
+  const fields = [{ name: 'ANO' }, { name: 'SEMESTRE' }];
+  for (const [date, year, semester] of [['2027-01-01T02:00:00Z', 2026, 2], ['2027-07-01T04:59:00Z', 2027, 1], ['2027-07-01T05:00:00Z', 2027, 2]]) {
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('Captura');
+    sheet.addRow(['ANO', 'SEMESTRE']);
+    prefillTemplateWorkbookPeriod(book, [], fields, undefined, undefined, false, new Date(date));
+    assert.equal(sheet.getCell('A2').value, year);
+    assert.equal(sheet.getCell('B2').value, semester);
+  }
+  assert.equal(hasTemplateRecordData({ AÑO: 2026, SEMESTRE: 2, NOMBRE: null }), false);
+  assert.equal(hasTemplateRecordData({ AÑO: 2026, SEMESTRE: 2, NOMBRE: ' ' }), false);
+  assert.equal(hasTemplateRecordData({ AÑO: 2026, SEMESTRE: 2, CANTIDAD: 0 }), true);
+  assert.equal(hasTemplateRecordData({ AÑO: 2026, SEMESTRE: 2, ACTIVO: false }), true);
+});
 
 test('descarga vacía conserva encabezados, notas, formatos, validaciones y hojas auxiliares', async () => {
   const book = new ExcelJS.Workbook();
