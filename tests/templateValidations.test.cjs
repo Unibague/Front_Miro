@@ -20,6 +20,64 @@ const { appendMissingFieldComments, patchNoteSize } = require('../app/utils/temp
 const { extractDropdownOptionsFromComment, withNoApplyOption } = require('../app/utils/validatorOptions.ts');
 const { getForeignCountryErrors } = require('../app/utils/foreignCountryRules.ts');
 
+test('descarga del encargado conserva los 78 registros del consolidado al guardar el Excel', async () => {
+  const { fetchProducerDownloadData } = require('../app/utils/producerDownloadData.ts');
+  const { populateWorksheetWithMergedRows } = require('../app/utils/templateUtils.ts');
+  const rows = Array.from({ length: 78 }, (_, i) => ({
+    Dependencia: `Dependencia ${Math.floor(i / 26) + 1}`,
+    NOMBRES_Y_APELLIDOS: `Registro ${i + 1}`,
+    PROGRAMA_ACADEMICO: `Programa ${Math.floor(i / 26) + 1}`,
+    ENCUENTROS: i === 26 ? null : i,
+  }));
+  const queries = [];
+  const result = await fetchProducerDownloadData(async params => {
+    queries.push(params);
+    return { data: rows, sheets: ['Profesor interacción'] };
+  }, 'publicada-2026A', 'encargado@example.com');
+  assert.equal(result.totalRows, 78);
+  assert.equal(queries[0].userRole, 'Productor');
+  assert.equal(queries[0].email, 'encargado@example.com');
+  const fields = [
+    { name: 'NOMBRES Y APELLIDOS', column: 1, header_row: 1 },
+    { name: 'PROGRAMA ACADÉMICO', column: 2, header_row: 1 },
+    { name: 'ENCUENTROS', column: 3, header_row: 1 },
+  ];
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Profesor interacción');
+  sheet.addRow(fields.map(field => field.name));
+  populateWorksheetWithMergedRows(sheet, fields, result.rowsForSheet('Profesor interacción'));
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(await workbook.xlsx.writeBuffer());
+  const downloaded = loaded.getWorksheet(1);
+  assert.equal(downloaded.actualRowCount, 79);
+  assert.equal(downloaded.getCell('A27').value, 'Registro 26');
+  assert.equal(downloaded.getCell('A28').value, 'Registro 27');
+  assert.equal(downloaded.getCell('A79').value, 'Registro 78');
+  assert.equal(downloaded.getCell('B79').value, 'Programa 3');
+  assert.equal(downloaded.getCell('C28').value, null);
+  assert.equal(downloaded.getCell('C29').value, 27);
+});
+
+test('descarga respeta las filas autorizadas por el servidor y separa las hojas', async () => {
+  const { fetchProducerDownloadData } = require('../app/utils/producerDownloadData.ts');
+  const calls = [];
+  const data = await fetchProducerDownloadData(async params => {
+    calls.push(params);
+    if (params.sheetName === 'Primera') return { data: [{ CODIGO: 'A' }] };
+    if (params.sheetName === 'Segunda') return { data: [{ CODIGO: 'B' }, { CODIGO: 'C' }] };
+    return { data: [{ CODIGO: 'No usar filas mezcladas' }], sheets: ['Primera', 'Segunda'] };
+  }, 'plantilla', 'productor@example.com');
+  assert.equal(data.totalRows, 3);
+  assert.deepEqual(data.rowsForSheet('Primera'), [{ CODIGO: 'A' }]);
+  assert.deepEqual(data.rowsForSheet('Segunda'), [{ CODIGO: 'B' }, { CODIGO: 'C' }]);
+  assert.deepEqual(data.rowsForSheet('INFO'), []);
+  assert.ok(calls.every(params => params.userRole === 'Productor' && params.filterByUserDependency === true));
+  const legacy = await fetchProducerDownloadData(async () => ({ data: [{ CODIGO: 'Solo propio' }] }), 'antigua', 'productor@example.com');
+  assert.deepEqual(legacy.rowsForSheet(), [{ CODIGO: 'Solo propio' }]);
+  assert.equal(legacy.totalRows, 1);
+  await assert.rejects(fetchProducerDownloadData(async () => { throw new Error('Sin acceso'); }, 'plantilla', 'productor@example.com'), /Sin acceso/);
+});
+
 test('matrículas permite incremento sobre IPC vacío en carga, formulario y Excel', async () => {
   const { getEffectiveRequired } = require('../app/utils/requiredFields.ts');
   const { getOnlineFieldError } = require('../app/utils/onlineValidation.ts');

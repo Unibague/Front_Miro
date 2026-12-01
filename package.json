@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:templates": "node --test tests/templateValidations.test.cjs",
+    "test:templates": "node --test tests/*.test.cjs",
     "release": "semantic-release"
   },
   "dependencies": {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createScopedRequestGate } from "@/app/utils/scopedRequestGate";
+import { fetchProducerDownloadData } from "@/app/utils/producerDownloadData";
 import {
   Container,
   Table,
@@ -50,13 +51,7 @@ import {
   fetchValidatorOptionsForFields,
   loadWorkbookFromBase64,
   extractWorkbookCommentsFromBase64,
-  getConfiguredFieldPosition,
-  getSheetDataStartRow,
-  copyCellPresentation,
-  toExcelCellValue,
-  mergeFilledDataAcrossDependencies,
-  formatTemplateDateValue,
-  applyAdditionalFieldHeaderStyle,
+  populateWorksheetWithMergedRows,
 } from "@/app/utils/templateUtils";
 import { usePersistentSearch } from "@/app/hooks/usePersistentSearch";
 
@@ -395,256 +390,180 @@ const ProducerUploadedTemplatesPage = ({ fetchTemp, selectedCategory, userDepend
   }, [refreshKey]);
 
   const handleDownload = async (publishedTemplate: PublishedTemplate) => {
-    // Obtener dep_code del usuario y plantilla fresca en paralelo
-    const [userResp, freshTemplateResponse] = await Promise.all([
-      axios.get(`${process.env.NEXT_PUBLIC_API_URL}/users?email=${session?.user?.email}`),
-      axios.get(`${process.env.NEXT_PUBLIC_API_URL}/pTemplates/template/${publishedTemplate._id}`),
-    ]);
-    const depCode: string = userResp.data.dep_code;
-    const currentEmail = session?.user?.email || "";
-    const ownDepCodes = new Set<string>([
-      depCode,
-      ...(userResp.data.additional_dependencies || []),
-      ...(userDependencies || []).map((dependency) => dependency.value),
-    ].filter(Boolean));
-    const freshTemplate = freshTemplateResponse.data.template as Template | null | undefined;
-    const validators = freshTemplate?.validators ?? publishedTemplate.validators;
-    const periodId: string = (publishedTemplate.period as any)?._id ?? String(publishedTemplate.period ?? '');
-    const allFieldsForValidators = [
-      ...(freshTemplate?.fields || []),
-      ...((freshTemplate?.workbook_sheets || []).flatMap((s: any) => s.fields || [])),
-    ];
-    const preloadedValidatorOptions = periodId
-      ? await fetchValidatorOptionsForFields(allFieldsForValidators, periodId, process.env.NEXT_PUBLIC_API_URL!)
-      : {};
+    if (!session?.user?.email) return;
+    try {
+      const [downloadData, freshTemplateResponse] = await Promise.all([
+        fetchProducerDownloadData(
+          async (params) => (await axios.get(
+            `${process.env.NEXT_PUBLIC_API_URL}/pTemplates/dimension/mergedData`, { params }
+          )).data,
+          publishedTemplate._id,
+          session.user.email,
+        ),
+        axios.get(`${process.env.NEXT_PUBLIC_API_URL}/pTemplates/template/${publishedTemplate._id}`),
+      ]);
+      const freshTemplate = freshTemplateResponse.data.template as Template | null | undefined;
+      const validators = freshTemplate?.validators ?? publishedTemplate.validators;
+      const periodId: string = (publishedTemplate.period as any)?._id ?? String(publishedTemplate.period ?? '');
+      const allFieldsForValidators = [
+        ...(freshTemplate?.fields || []),
+        ...((freshTemplate?.workbook_sheets || []).flatMap((s: any) => s.fields || [])),
+      ];
+      const preloadedValidatorOptions = periodId
+        ? await fetchValidatorOptionsForFields(allFieldsForValidators, periodId, process.env.NEXT_PUBLIC_API_URL!)
+        : {};
 
-    // El productor encargado de esta plantilla descarga lo enviado por TODAS
-    // las dependencias; el resto solo descarga lo de su propia dependencia.
-    const isEncargado = isResponsibleForTemplate(publishedTemplate);
-    let allFilledData: FilledFieldData[];
-
-    if (isEncargado) {
-      const allEntries = publishedTemplate.loaded_data || [];
-      if (!allEntries.length) {
-        showNotification({ title: "Sin datos cargados", message: "Aún no hay información cargada por ningún productor.", color: "yellow" });
-        return;
-      }
-      allFilledData = mergeFilledDataAcrossDependencies(allEntries);
-    } else {
-      // Ademas de sus dependencias, incluir las entradas que este usuario
-      // corrigio/envio en nombre de otro productor. El backend conserva la
-      // dependencia original y registra al editor en send_by.email.
-      const visibleEntries = (publishedTemplate.loaded_data || []).filter(
-        (entry) =>
-          ownDepCodes.has(entry.dependency) ||
-          ownDepCodes.has((entry as any).dependency_code || "") ||
-          entry.send_by?.email === currentEmail ||
-          (entry as any).sender_email === currentEmail
-      );
-
-      if (!visibleEntries.length) {
-        showNotification({ title: "Sin datos cargados", message: "No se encontraron datos cargados para tu dependencia.", color: "yellow" });
+      if (!downloadData.totalRows) {
+        showNotification({ title: "Sin datos cargados", message: "No se encontraron valores enviados por este usuario.", color: "yellow" });
         return;
       }
 
-      allFilledData = mergeFilledDataAcrossDependencies(visibleEntries);
-    }
+      // Fill the saved data into the configured cells while preserving the base worksheet content.
+      const populateSheet = (ws: ExcelJS.Worksheet, fields: any[], sheetName?: string) => {
+        if (!fields?.length) return;
 
-    const hasValues = allFilledData.some((field) =>
-      (field.values || []).some((value) =>
-        value !== null && value !== undefined && String(value).trim() !== ""
-      )
-    );
-    if (!hasValues) {
-      showNotification({ title: "Sin datos cargados", message: "No se encontraron valores enviados por este usuario.", color: "yellow" });
-      return;
-    }
+        populateWorksheetWithMergedRows(ws, fields, downloadData.rowsForSheet(sheetName));
+      };
 
-    // Fill the saved data into the configured cells while preserving the base worksheet content.
-    const populateSheet = (ws: ExcelJS.Worksheet, fields: any[], sheetName?: string) => {
-      if (!fields?.length) return;
-
-      let relevant = sheetName
-        ? allFilledData.filter(fd => (fd.sheet_name || fd.sheet || fd.sheetName) === sheetName)
-        : allFilledData;
-      if (relevant.length === 0 && sheetName) {
-        const sheetFieldNames = new Set(fields.map((field: Field) => field.name));
-        relevant = allFilledData.filter(fd => sheetFieldNames.has(fd.field_name));
-      }
-
-      const numRows = relevant.reduce((max, fd) => (
-        Math.max(max, Array.isArray(fd.values) ? fd.values.length : 0)
-      ), 0);
-      if (!numRows) return;
-
-      const startRow = getSheetDataStartRow(fields);
-      const templateRow = ws.getRow(startRow);
-      const headerRow = Math.max(1, startRow - 1);
-
-      if (numRows > 1) {
-        ws.insertRows(startRow + 1, Array.from({ length: numRows - 1 }, () => []));
-      }
-
-      const positions = fields.map((field: any, index: number) => getConfiguredFieldPosition(field, index, fields));
-
-      for (let i = 0; i < numRows; i++) {
-        const dataRow = startRow + i;
-        fields.forEach((field: any, colIdx: number) => {
-          const { col: fieldCol } = positions[colIdx];
-          const fd = relevant.find((d: FilledFieldData) => d.field_name === field.name);
-          const val = fd?.values?.[i] ?? null;
-          const targetCell = ws.getCell(dataRow, fieldCol);
-          copyCellPresentation(targetCell, templateRow.getCell(fieldCol));
-          targetCell.value = toExcelCellValue(formatTemplateDateValue(val, field.name) ?? val);
-        });
-      }
-
-      // Los campos sin columna configurada (agregados a la plantilla ya publicada)
-      // caen en una columna que no existía en el archivo original: su encabezado
-      // no está escrito físicamente, hay que agregarlo con el mismo estilo verde
-      // que usa la descarga de la plantilla base para campos añadidos.
-      fields.forEach((field: any, colIdx: number) => {
-        const { col, isFallbackColumn } = positions[colIdx];
-        if (!isFallbackColumn) return;
-        applyAdditionalFieldHeaderStyle(ws, ws.getCell(headerRow, col), field.name, col);
-      });
-    };
-
-    // === RUTA 1: workbook base64 (preserva estructura original) ===
-    if (freshTemplate?.original_workbook_base64) {
-      const workbook = await loadWorkbookFromBase64(freshTemplate.original_workbook_base64);
-      const commentsBySheet = await extractWorkbookCommentsFromBase64(freshTemplate.original_workbook_base64);
-      for (const [sheetName, sheetComments] of commentsBySheet.entries()) {
-        const ws = workbook.getWorksheet(sheetName);
-        if (!ws) continue;
-        for (const [cellRef, noteText] of sheetComments.entries()) {
-          if (noteText) applyFieldCommentNote(ws.getCell(cellRef), noteText, { preserveText: true });
-        }
-      }
-      const workbookSheets: any[] = freshTemplate.workbook_sheets || [];
-      if (workbookSheets.length > 0) {
-        for (const sheet of workbookSheets) {
-          const ws = workbook.getWorksheet(sheet.name);
-          if (!ws || !sheet.fields?.length) continue;
-          populateSheet(ws, sheet.fields, sheet.name);
-        }
-      } else if (freshTemplate.fields?.length) {
-        const ws = workbook.getWorksheet(freshTemplate.name) || workbook.worksheets[0];
-        if (ws) populateSheet(ws, freshTemplate.fields);
-      }
-      const dropdownSheets = workbookSheets.length > 0
-        ? workbookSheets
-        : freshTemplate.fields?.length
-          ? [{
-              name: (workbook.getWorksheet(freshTemplate.name) ? freshTemplate.name : workbook.worksheets[0]?.name) || freshTemplate.name,
-              fields: freshTemplate.fields,
-            }]
-          : [];
-      // Encabezados de campos añadidos (no vienen en el archivo original, asi
-      // que sin esto la columna queda con el dato pero sin nombre de encabezado).
-      dropdownSheets.forEach((sheet: any) => {
-        const ws = workbook.getWorksheet(sheet.name);
-        if (!ws || !Array.isArray(sheet.fields)) return;
-        const hasBase = sheet.fields.some((f: any) => f.locked !== false);
-        if (!hasBase) return;
-        sheet.fields.forEach((field: any, index: number) => {
-          if (field.locked !== false) return;
-          const col = Number.isFinite(Number(field.column)) && Number(field.column) > 0 ? Number(field.column) : index + 1;
-          const hRow = Number.isFinite(Number(field.header_row)) && Number(field.header_row) > 0 ? Number(field.header_row) : 1;
-          const cell = ws.getCell(hRow, col);
-          cell.value = field.name;
-          cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166534" } };
-          cell.alignment = { vertical: "middle", horizontal: "center" };
-          const colObj = ws.getColumn(col);
-          if (!colObj.width || colObj.width < 20) colObj.width = 20;
-        });
-      });
-      applyWorkbookSheetDropdowns({
-        workbook,
-        workbookSheets: dropdownSheets,
-        validators,
-        originalCommentsBySheet: commentsBySheet,
-        preloadedValidatorOptions,
-      });
-      const buffer = await workbook.xlsx.writeBuffer();
-      saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${freshTemplate.file_name || publishedTemplate.name}.xlsx`);
-      return;
-    }
-
-    // === RUTA 2: multi-hoja sin base64 ===
-    const workbookSheets: any[] = freshTemplate?.workbook_sheets || [];
-    if (workbookSheets.length > 0) {
-      const workbook = new ExcelJS.Workbook();
-      for (const sheet of workbookSheets) {
-        if (sheet.preserveOriginalContent) {
-          const ws = workbook.addWorksheet(sheet.name);
-          (sheet.rawRows || []).forEach((row: any) => ws.addRow(row || []));
-          (sheet.columnWidths || []).forEach((width: number, index: number) => {
-            ws.getColumn(index + 1).width = width || 20;
-          });
-          (sheet.cellNotes || []).forEach((note: SheetCellNote) => {
-            if (note?.row && note?.col && note?.note) {
-              applyFieldCommentNote(ws.getCell(note.row, note.col), note.note, { preserveText: true });
-            }
-          });
-          populateSheet(ws, sheet.fields || [], sheet.name);
-          applyValidatorDropdowns({ workbook, worksheet: ws, fields: sheet.fields || [], validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
-          // Encabezados de campos añadidos por el usuario (color verde)
-          const hasBase = (sheet.fields || []).some((f: any) => f.locked !== false);
-          if (hasBase) {
-            (sheet.fields || []).forEach((field: any, index: number) => {
-              if (field.locked !== false) return;
-              const col = Number.isFinite(Number(field.column)) && Number(field.column) > 0 ? Number(field.column) : index + 1;
-              const hRow = Number.isFinite(Number(field.header_row)) && Number(field.header_row) > 0 ? Number(field.header_row) : 1;
-              const cell = ws.getCell(hRow, col);
-              cell.value = field.name;
-              cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166534" } };
-              cell.alignment = { vertical: "middle", horizontal: "center" };
-              const colObj = ws.getColumn(col);
-              if (!colObj.width || colObj.width < 20) colObj.width = 20;
-            });
+      // === RUTA 1: workbook base64 (preserva estructura original) ===
+      if (freshTemplate?.original_workbook_base64) {
+        const workbook = await loadWorkbookFromBase64(freshTemplate.original_workbook_base64);
+        const commentsBySheet = await extractWorkbookCommentsFromBase64(freshTemplate.original_workbook_base64);
+        for (const [sheetName, sheetComments] of commentsBySheet.entries()) {
+          const ws = workbook.getWorksheet(sheetName);
+          if (!ws) continue;
+          for (const [cellRef, noteText] of sheetComments.entries()) {
+            if (noteText) applyFieldCommentNote(ws.getCell(cellRef), noteText, { preserveText: true });
           }
-          continue;
         }
-        const ws = workbook.addWorksheet(sheet.name);
-        const headerRow = ws.addRow(sheet.fields.map((f: Field) => f.name));
-        headerRow.eachCell((cell, colIdx) => {
-          cell.font = { bold: true, color: { argb: "FFFFFF" } };
-          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "0f1f39" } };
-          cell.alignment = { vertical: "middle", horizontal: "center" };
-          applyFieldCommentNote(cell, sheet.fields[colIdx - 1]?.comment);
+        const workbookSheets: any[] = freshTemplate.workbook_sheets || [];
+        if (workbookSheets.length > 0) {
+          for (const sheet of workbookSheets) {
+            const ws = workbook.getWorksheet(sheet.name);
+            if (!ws || !sheet.fields?.length) continue;
+            populateSheet(ws, sheet.fields, sheet.name);
+          }
+        } else if (freshTemplate.fields?.length) {
+          const ws = workbook.getWorksheet(freshTemplate.name) || workbook.worksheets[0];
+          if (ws) populateSheet(ws, freshTemplate.fields);
+        }
+        const dropdownSheets = workbookSheets.length > 0
+          ? workbookSheets
+          : freshTemplate.fields?.length
+            ? [{
+                name: (workbook.getWorksheet(freshTemplate.name) ? freshTemplate.name : workbook.worksheets[0]?.name) || freshTemplate.name,
+                fields: freshTemplate.fields,
+              }]
+            : [];
+        // Encabezados de campos añadidos (no vienen en el archivo original, asi
+        // que sin esto la columna queda con el dato pero sin nombre de encabezado).
+        dropdownSheets.forEach((sheet: any) => {
+          const ws = workbook.getWorksheet(sheet.name);
+          if (!ws || !Array.isArray(sheet.fields)) return;
+          const hasBase = sheet.fields.some((f: any) => f.locked !== false);
+          if (!hasBase) return;
+          sheet.fields.forEach((field: any, index: number) => {
+            if (field.locked !== false) return;
+            const col = Number.isFinite(Number(field.column)) && Number(field.column) > 0 ? Number(field.column) : index + 1;
+            const hRow = Number.isFinite(Number(field.header_row)) && Number(field.header_row) > 0 ? Number(field.header_row) : 1;
+            const cell = ws.getCell(hRow, col);
+            cell.value = field.name;
+            cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166534" } };
+            cell.alignment = { vertical: "middle", horizontal: "center" };
+            const colObj = ws.getColumn(col);
+            if (!colObj.width || colObj.width < 20) colObj.width = 20;
+          });
         });
-        ws.columns.forEach(c => { c.width = 20; });
-        populateSheet(ws, sheet.fields, sheet.name);
-        applyValidatorDropdowns({ workbook, worksheet: ws, fields: sheet.fields, validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
+        applyWorkbookSheetDropdowns({
+          workbook,
+          workbookSheets: dropdownSheets,
+          validators,
+          originalCommentsBySheet: commentsBySheet,
+          preloadedValidatorOptions,
+        });
+        const buffer = await workbook.xlsx.writeBuffer();
+        saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${freshTemplate.file_name || publishedTemplate.name}.xlsx`);
+        return;
       }
+
+      // === RUTA 2: multi-hoja sin base64 ===
+      const workbookSheets: any[] = freshTemplate?.workbook_sheets || [];
+      if (workbookSheets.length > 0) {
+        const workbook = new ExcelJS.Workbook();
+        for (const sheet of workbookSheets) {
+          if (sheet.preserveOriginalContent) {
+            const ws = workbook.addWorksheet(sheet.name);
+            (sheet.rawRows || []).forEach((row: any) => ws.addRow(row || []));
+            (sheet.columnWidths || []).forEach((width: number, index: number) => {
+              ws.getColumn(index + 1).width = width || 20;
+            });
+            (sheet.cellNotes || []).forEach((note: SheetCellNote) => {
+              if (note?.row && note?.col && note?.note) {
+                applyFieldCommentNote(ws.getCell(note.row, note.col), note.note, { preserveText: true });
+              }
+            });
+            populateSheet(ws, sheet.fields || [], sheet.name);
+            applyValidatorDropdowns({ workbook, worksheet: ws, fields: sheet.fields || [], validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
+            // Encabezados de campos añadidos por el usuario (color verde)
+            const hasBase = (sheet.fields || []).some((f: any) => f.locked !== false);
+            if (hasBase) {
+              (sheet.fields || []).forEach((field: any, index: number) => {
+                if (field.locked !== false) return;
+                const col = Number.isFinite(Number(field.column)) && Number(field.column) > 0 ? Number(field.column) : index + 1;
+                const hRow = Number.isFinite(Number(field.header_row)) && Number(field.header_row) > 0 ? Number(field.header_row) : 1;
+                const cell = ws.getCell(hRow, col);
+                cell.value = field.name;
+                cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+                cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166534" } };
+                cell.alignment = { vertical: "middle", horizontal: "center" };
+                const colObj = ws.getColumn(col);
+                if (!colObj.width || colObj.width < 20) colObj.width = 20;
+              });
+            }
+            continue;
+          }
+          const ws = workbook.addWorksheet(sheet.name);
+          const headerRow = ws.addRow(sheet.fields.map((f: Field) => f.name));
+          headerRow.eachCell((cell, colIdx) => {
+            cell.font = { bold: true, color: { argb: "FFFFFF" } };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "0f1f39" } };
+            cell.alignment = { vertical: "middle", horizontal: "center" };
+            applyFieldCommentNote(cell, sheet.fields[colIdx - 1]?.comment);
+          });
+          ws.columns.forEach(c => { c.width = 20; });
+          populateSheet(ws, sheet.fields, sheet.name);
+          applyValidatorDropdowns({ workbook, worksheet: ws, fields: sheet.fields, validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
+        }
+        const buffer = await workbook.xlsx.writeBuffer();
+        saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${freshTemplate?.file_name || publishedTemplate.name}.xlsx`);
+        return;
+      }
+
+      // === RUTA 3: hoja única (lógica anterior) ===
+      const template: Template = freshTemplate ?? publishedTemplate.template;
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet(template.name);
+
+      const headerRow = worksheet.addRow(template.fields.map((field) => field.name));
+      headerRow.eachCell((cell, colNumber) => {
+        cell.font = { bold: true, color: { argb: "FFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "0f1f39" } };
+        cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+        cell.alignment = { vertical: "middle", horizontal: "center" };
+        applyFieldCommentNote(cell, template.fields[colNumber - 1]?.comment);
+      });
+      worksheet.columns.forEach(c => { c.width = 20; });
+
+      populateSheet(worksheet, template.fields);
+      applyValidatorDropdowns({ workbook, worksheet, fields: template.fields, validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
+
       const buffer = await workbook.xlsx.writeBuffer();
-      saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${freshTemplate?.file_name || publishedTemplate.name}.xlsx`);
-      return;
+      saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${template.file_name}.xlsx`);
+    } catch (error) {
+      console.error('Error al descargar información enviada:', error);
+      showNotification({ title: 'Error al descargar', message: 'No se pudo obtener la información completa. Intenta nuevamente.', color: 'red' });
     }
-
-    // === RUTA 3: hoja única (lógica anterior) ===
-    const template: Template = freshTemplate ?? publishedTemplate.template;
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet(template.name);
-
-    const headerRow = worksheet.addRow(template.fields.map((field) => field.name));
-    headerRow.eachCell((cell, colNumber) => {
-      cell.font = { bold: true, color: { argb: "FFFFFF" } };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "0f1f39" } };
-      cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-      applyFieldCommentNote(cell, template.fields[colNumber - 1]?.comment);
-    });
-    worksheet.columns.forEach(c => { c.width = 20; });
-
-    populateSheet(worksheet, template.fields);
-    applyValidatorDropdowns({ workbook, worksheet, fields: template.fields, validators, startRow: 2, endRow: 1000, preloadedValidatorOptions });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    saveAs(new Blob([buffer], { type: "application/octet-stream" }), `${template.file_name}.xlsx`);
   };
 
   const handleEditClick = (publishedTemplate: PublishedTemplate) => {
