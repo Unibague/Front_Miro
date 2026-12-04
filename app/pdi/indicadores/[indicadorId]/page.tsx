@@ -14,6 +14,7 @@ import axios from "axios";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useRole } from "@/app/context/RoleContext";
+import { usePdiManagePermission } from "@/app/hooks/usePdiManagePermission";
 import type { Indicador, Periodo, EstadoReporte, RespuestaCampo, RespuestaFormulario } from "../../types";
 import { PDI_ROUTES } from "../../api";
 import PdiSidebar from "../../components/PdiSidebar";
@@ -1631,6 +1632,7 @@ export default function IndicadorEvidenciasPage() {
     origen === "mis-indicadores";
   const fuerzaVistaEvaluacion = modo === "evaluar";
   const admin = !vieneDeMisIndicadores && isAdmin(userRole);
+  const canManage = usePdiManagePermission();
 
   const [indicador, setIndicador] = useState<Indicador | null>(null);
   const [loading, setLoading]     = useState(true);
@@ -1843,7 +1845,17 @@ export default function IndicadorEvidenciasPage() {
                 )}
               </Paper>
 
-              {mostrarVistaLider ? (
+              {!canManage ? (
+                <LiderRevisionPanelV2
+                  indicadorId={indicador._id}
+                  periodos={indicador.periodos}
+                  readOnly
+                  preferredPeriodo={preferredPeriodo}
+                  titulo="Reportes del indicador"
+                  subtitulo="Tu perfil tiene permiso de solo lectura."
+                  emptyMessage="Todavía no hay reportes enviados para este indicador."
+                />
+              ) : mostrarVistaLider ? (
                 <div>
                   <Title order={5} mb="sm">
                     <Group gap={6}>
@@ -2055,7 +2067,7 @@ export default function IndicadorEvidenciasPage() {
       </div>
 
       {/* Modal de reporte de avance */}
-      {!admin && indicador && reportePeriodo && (
+      {canManage && !admin && indicador && reportePeriodo && (
         <ReporteAvanceModal
           opened={!!reportePeriodo}
           onClose={() => setReportePeriodo(null)}

@@ -5,16 +5,17 @@ import { useRole } from "@/app/context/RoleContext";
  * - canView: tiene al menos "Ver", "Gestionar" o "Administrar"
  * - canManage: tiene "Gestionar" o "Administrar"
  *
- * Solo el rol "Administrador" tiene acceso total sin restricciones.
- * Todos los demás roles (incluidos Responsable y Productor) respetan
- * los viewPermissions configurados en su perfil de cargo.
- * Si el cargo no tiene viewPermissions configurados, se usa el rol como fallback.
+ * Todos los roles respetan los permisos de su perfil, incluido Administrador.
+ * Sin perfil asignado se conserva el acceso basado en el rol.
  */
 export function useViewPermission(viewKey: string) {
-  const { userRole, viewPermissions, hasProfile } = useRole();
+  const { userRole, viewPermissions, hasProfile, permissionsLoaded } = useRole();
 
-  // Administrador siempre tiene todo
-  if (userRole === "Administrador") {
+  if (!permissionsLoaded) return { canView: false, canManage: false };
+
+  // Mantener el acceso de recuperación de configuración. En los módulos,
+  // el perfil también limita a los administradores.
+  if (userRole === "Administrador" && ["configuration", "profiles", "organigrama"].includes(viewKey)) {
     return { canView: true, canManage: true };
   }
 

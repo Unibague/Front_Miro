@@ -18,6 +18,7 @@ import { PDI_ROUTES } from "@/app/pdi/api";
 import type { Indicador, Periodo } from "@/app/pdi/types";
 import PdiSidebar from "@/app/pdi/components/PdiSidebar";
 import { usePdiConfig } from "@/app/pdi/hooks/usePdiConfig";
+import { usePdiManagePermission } from "@/app/hooks/usePdiManagePermission";
 import { useUnsavedChanges } from "@/app/context/UnsavedChangesContext";
 import { formatNumeroEs, normalizeDecimalComma, absMetaAnio, absAvanceAnio } from "@/app/pdi/avance-utils";
 
@@ -288,6 +289,7 @@ function formatSelectValues(values: string[]) {
 // ── Página ───────────────────────────────────────────────────────────────────
 
 export default function SubirEvidenciasPage() {
+  const canManage = usePdiManagePermission();
   const router = useRouter();
   const params = useParams();
   const pathname = usePathname();
@@ -1199,6 +1201,15 @@ export default function SubirEvidenciasPage() {
         {!vieneDeMisIndicadores && <PdiSidebar />}
         <Center style={{ flex: 1 }}><Text c="dimmed">No se encontró el indicador</Text></Center>
       </div>
+    );
+  }
+
+  if (!canManage) {
+    return (
+      <Container size="md" py="xl">
+        <Text mb="md">Tu perfil tiene permiso de solo lectura. No puedes editar reportes ni subir evidencias.</Text>
+        <Button variant="default" onClick={() => router.back()}>Volver al indicador</Button>
+      </Container>
     );
   }
 

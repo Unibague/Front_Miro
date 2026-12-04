@@ -1,4 +1,5 @@
 "use client";
+import { usePdiManagePermission } from "@/app/hooks/usePdiManagePermission";
 
 import { useEffect, useState } from "react";
 import {
@@ -245,6 +246,7 @@ function RevisionModal({
 
 export default function CambiosPage() {
   const router = useRouter();
+  const canManage = usePdiManagePermission();
   const { confirmNavigation } = useUnsavedChanges();
 
   const [solicitudes, setSolicitudes] = useState<SolicitudCambio[]>([]);
@@ -327,7 +329,7 @@ export default function CambiosPage() {
                       {s.entidad_nombre && <Text size="xs" c="dimmed">{s.entidad_nombre}</Text>}
                     </Group>
                     {(s.estado === "Pendiente" || s.estado === "En Revisión") && (
-                      <Button size="xs" variant="light" color="violet" onClick={() => setRevisionSol(s)}>
+                      <Button disabled={!canManage} size="xs" variant="light" color="violet" onClick={() => setRevisionSol(s)}>
                         Revisar
                       </Button>
                     )}

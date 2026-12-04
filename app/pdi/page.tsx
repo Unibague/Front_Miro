@@ -17,6 +17,7 @@ import { showNotification } from "@mantine/notifications";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import { useRole } from "@/app/context/RoleContext";
+import { useViewPermission } from "@/app/hooks/useViewPermission";
 import type { Macroproyecto, Proyecto, Accion, Indicador, DashboardResumen } from "./types";
 import { PDI_ROUTES } from "./api";
 import MacroproyectoModal from "./components/MacroproyectoModal";
@@ -1731,6 +1732,7 @@ export default function PdiPage() {
   const router = useRouter();
   const { userRole, permissionsLoaded } = useRole();
   const admin = isAdmin(userRole);
+  const { canManage } = useViewPermission("pdi");
   const { config, refresh: refreshConfig } = usePdiConfig();
 
   // Este es el panel del Administrador: cualquier otro rol trabaja sobre sus
@@ -1946,7 +1948,7 @@ export default function PdiPage() {
             <Text size="xs" c="dimmed">{config.nombre} - {formatAnioRange(config.anio_inicio, config.anio_fin)}</Text>
           </div>
         </Group>
-        {admin && (
+        {admin && canManage && (
           <PermissionGate viewKey="pdi">
           <Group gap="sm">
             <Button variant="default" leftSection={<IconSettings size={15} />} onClick={() => setConfigModal(true)}>
@@ -1999,7 +2001,7 @@ export default function PdiPage() {
               anioActual={resumen?.anio_actual ?? String(new Date().getFullYear())}
               anioFin={config.anio_fin}
               annualStats={annualStatsPorMacro[macro._id] ?? { avance: 0, presupuesto: 0, presupuestoEjecutado: 0 }}
-              admin={admin}
+              admin={admin && canManage}
               onEdit={(m) => { setSelectedMacro(m); setMacroModal(true); }}
               onDelete={handleDeleteMacro}
             />

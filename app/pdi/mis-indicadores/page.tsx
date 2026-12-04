@@ -25,7 +25,7 @@ import type { Indicador, Periodo, Accion, Proyecto, SolicitudCambio, TipoCambio,
 import dynamic from "next/dynamic";
 import { usePdiConfig } from "../hooks/usePdiConfig";
 import PdiSidebar from "../components/PdiSidebar";
-import { useViewPermission } from "@/app/hooks/useViewPermission";
+import { usePdiManagePermission } from "@/app/hooks/usePdiManagePermission";
 import { usePdiAccess } from "@/app/hooks/usePdiAccess";
 import { getWeightedContribution as getWeightedProgress, formatNumeroEs } from "../avance-utils";
 import { usePersistentSearch } from "@/app/hooks/usePersistentSearch";
@@ -1931,7 +1931,8 @@ function ProyectoResponsableCard({ vista, cortesVigentes, onUpdated, aniosPdi, a
   // El permiso de reportar ahora es por Acción Estratégica (su(s) responsable(s)
   // propios; si la acción no tiene responsables asignados, cae al responsable del
   // proyecto como respaldo — ver puedeReportarAccion).
-  const indicadoresQuePuedoReportar = esAdmin
+  const canManagePdi = usePdiManagePermission();
+  const indicadoresQuePuedoReportar = !canManagePdi ? [] : esAdmin
     ? indicadoresProyecto
     : vista.acciones
         .filter((item) => puedeReportarAccion(item.accion, vista.proyecto, email, fullName))
@@ -1941,7 +1942,7 @@ function ProyectoResponsableCard({ vista, cortesVigentes, onUpdated, aniosPdi, a
     : [];
   // El responsable del proyecto evalua las acciones que NO reporta el mismo, es decir,
   // aquellas con un lider de accion propio (puedeReportarAccion da false para el).
-  const indicadoresQuePuedoEvaluar = esAdmin || esLiderProyecto
+  const indicadoresQuePuedoEvaluar = !canManagePdi ? [] : esAdmin || esLiderProyecto
     ? indicadoresProyecto
     : esResponsableProyecto
       ? vista.acciones
@@ -2105,10 +2106,10 @@ function ProyectoResponsableCard({ vista, cortesVigentes, onUpdated, aniosPdi, a
                 {vista.acciones
                   .filter((item) => vista.acciones.length === 1 || selectedAccionIds.includes(item.accion._id))
                   .map((item) => {
-                    const esResponsableAccion = esAdmin || puedeReportarAccion(item.accion, vista.proyecto, email, fullName);
+                    const esResponsableAccion = canManagePdi && (esAdmin || puedeReportarAccion(item.accion, vista.proyecto, email, fullName));
                     // El responsable del proyecto evalua esta accion cuando no es el mismo
                     // quien la reporta (es decir, la accion tiene su propio lider asignado).
-                    const esEvaluadorAccion = esLiderProyecto || esAdmin || (esResponsableProyecto && !esResponsableAccion);
+                    const esEvaluadorAccion = canManagePdi && (esLiderProyecto || esAdmin || (esResponsableProyecto && !esResponsableAccion));
                     return (
                       <AccionResponsableCard
                         key={item.accion._id}
@@ -2122,7 +2123,7 @@ function ProyectoResponsableCard({ vista, cortesVigentes, onUpdated, aniosPdi, a
                         email={email}
                         esLider={esEvaluadorAccion}
                         esResponsable={esResponsableAccion}
-                        canManage={esLiderProyecto || esResponsableProyecto || esResponsableAccion}
+                        canManage={canManagePdi && (esLiderProyecto || esResponsableProyecto || esResponsableAccion)}
                       />
                     );
                   })}
@@ -2483,12 +2484,11 @@ export default function MisIndicadoresPage() {
   const { config } = usePdiConfig();
   // "pdi" es la llave de Administrador; Responsable tiene su propia llave
   // separada ("pdiResponsable") aunque comparta la misma página.
-  const { canManage: canManageByPermission } = useViewPermission(userRole === "Responsable" ? "pdiResponsable" : "pdi");
+  const canManagePdi = usePdiManagePermission();
   // Quien está asignado en el PDI gestiona SUS proyectos aunque su rol/perfil
   // no dé el módulo: los botones igual exigen que sea responsable o líder de
   // ese proyecto en particular (esResponsableProyecto / esLiderProyecto).
-  const { pdiAsignado, soloMisProyectos } = usePdiAccess();
-  const canManagePdi = canManageByPermission || pdiAsignado;
+  const { soloMisProyectos } = usePdiAccess();
   const [proyectosVista, setProyectosVista] = useState<ProyectoResponsableView[]>([]);
   const [loading, setLoading] = useState(true);
   const [cortesVigentes, setCortesVigentes] = useState<CorteVigente[]>([]);
@@ -2711,6 +2711,7 @@ export default function MisIndicadoresPage() {
   ];
 
   const handleSolicitarCambio = (entity: CambioEntityContext) => {
+    if (!canManagePdi) return;
     setCambioEntity(entity);
     setCambioModalAbierto(true);
   };
@@ -2885,7 +2886,7 @@ export default function MisIndicadoresPage() {
                     fullName={userFullName}
                     esLiderProyecto={canManagePdi && esLiderProyecto}
                     esResponsableProyecto={canManagePdi && esResponsableProyecto}
-                    esAdmin={admin}
+                    esAdmin={admin && canManagePdi}
                   />
                 );
               })}

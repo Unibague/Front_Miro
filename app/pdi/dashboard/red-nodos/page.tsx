@@ -40,6 +40,7 @@ import PdiSidebar from "../../components/PdiSidebar";
 import { usePdiConfig } from "../../hooks/usePdiConfig";
 import { PDI_ROUTES } from "../../api";
 import { useRole } from "@/app/context/RoleContext";
+import { useViewPermission } from "@/app/hooks/useViewPermission";
 import type { PdiNetworkEdge, PdiNetworkNode, PdiNetworkResponse, PdiNodeIntensity } from "../../types";
 import { usePersistentSearch } from "@/app/hooks/usePersistentSearch";
 
@@ -212,7 +213,8 @@ export default function PdiNodeNetworkPage() {
   const router = useRouter();
   const { config } = usePdiConfig();
   const { userRole } = useRole();
-  const canEdit = userRole === "Administrador";
+  const { canManage } = useViewPermission(userRole === "Responsable" ? "pdiDashboardResponsable" : "pdiDashboard");
+  const canEdit = userRole === "Administrador" && canManage;
   const svgRef = useRef<SVGSVGElement | null>(null);
   const didMoveRef = useRef(false);
 

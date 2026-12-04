@@ -16,6 +16,7 @@ import { showNotification } from "@mantine/notifications";
 import axios from "axios";
 import { useRouter, useParams } from "next/navigation";
 import { useRole } from "@/app/context/RoleContext";
+import { useViewPermission } from "@/app/hooks/useViewPermission";
 import type { Macroproyecto, Proyecto, Accion, Indicador, DashboardResumen } from "../types";
 import { PDI_ROUTES } from "../api";
 import { getIndicadorIdDevuelto, getMotivoDevolucion, type ReporteDevuelto } from "../components/AlertasDevoluciones";
@@ -1281,7 +1282,8 @@ export default function MacroproyectoDetallePage() {
   const macroId = params?.macroId as string;
   const { userRole } = useRole();
   const { config } = usePdiConfig();
-  const admin = isAdmin(userRole);
+  const { canManage } = useViewPermission(userRole === "Responsable" ? "pdiResponsable" : "pdi");
+  const admin = isAdmin(userRole) && canManage;
 
   const [macro, setMacro] = useState<Macroproyecto | null>(null);
   const [proyectos, setProyectos] = useState<Proyecto[]>([]);
