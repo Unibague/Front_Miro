@@ -9,15 +9,9 @@ import { useRole } from "@/app/context/RoleContext";
  * Sin perfil asignado se conserva el acceso basado en el rol.
  */
 export function useViewPermission(viewKey: string) {
-  const { userRole, viewPermissions, hasProfile, permissionsLoaded } = useRole();
+  const { viewPermissions, hasProfile, permissionsLoaded } = useRole();
 
   if (!permissionsLoaded) return { canView: false, canManage: false };
-
-  // Mantener el acceso de recuperación de configuración. En los módulos,
-  // el perfil también limita a los administradores.
-  if (userRole === "Administrador" && ["configuration", "profiles", "organigrama"].includes(viewKey)) {
-    return { canView: true, canManage: true };
-  }
 
   // Si el usuario no tiene ningún perfil asignado (viewPermissions vacío),
   // usar acceso completo basado en el rol para no bloquear el sistema

@@ -33,7 +33,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
-import { useRole } from "@/app/context/RoleContext";
+import { useViewPermission } from "@/app/hooks/useViewPermission";
 import { useUnsavedChanges } from "@/app/context/UnsavedChangesContext";
 
 interface PositionPermission {
@@ -91,10 +91,8 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export default function ProfilesManagementPage() {
   const router = useRouter();
   const { data: session } = useSession();
-  const { userRole, viewPermissions } = useRole();
+  const { canManage: isAdmin } = useViewPermission("profiles");
   const { setHasChanges, confirmNavigation } = useUnsavedChanges();
-  const profilesPermission = viewPermissions["profiles"] || [];
-  const isAdmin = userRole === "Administrador" || profilesPermission.includes("Gestionar") || profilesPermission.includes("Administrar");
   const [positions, setPositions] = useState<PositionPermission[]>([]);
   const [positionsLoading, setPositionsLoading] = useState(false);
   const [accessProfiles, setAccessProfiles] = useState<AccessProfile[]>([]);

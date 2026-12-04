@@ -6,6 +6,7 @@ import { useRole } from "@/app/context/RoleContext";
 import { showNotification } from "@mantine/notifications";
 import LoadingScreen from "@/app/components/LoadingScreen";
 import { asignacionPdiAplica } from "@/app/hooks/usePdiAccess";
+import { hasViewAccess, CONFIGURATION_VIEW_KEYS } from "@/app/utils/profileNavigation";
 
 // Orden importa: las más específicas primero
 const VIEW_PERMISSION_ROUTES: Array<{ key: string; pattern: RegExp }> = [
@@ -18,6 +19,7 @@ const VIEW_PERMISSION_ROUTES: Array<{ key: string; pattern: RegExp }> = [
   { key: "dependencies",              pattern: /^\/admin\/dependencies/ },
   { key: "validations",               pattern: /^\/admin\/validations/ },
   { key: "users",                     pattern: /^\/admin\/users/ },
+  { key: "homeSettings",              pattern: /^\/admin\/homeSettings/ },
   { key: "profiles",                  pattern: /^\/configuracion\/perfiles/ },
   { key: "organigrama",               pattern: /^\/configuracion\/organigrama/ },
   { key: "configuration",             pattern: /^\/configuracion/ },
@@ -60,9 +62,6 @@ const ROLE_KEY_VARIANTS: Record<string, Partial<Record<string, string>>> = {
   pdiForms:                  { Responsable: "pdiFormsResponsable" },
   pdiCharts:                 { Responsable: "pdiChartsResponsable" },
 };
-
-/** Rutas que un Administrador siempre puede abrir, aunque su perfil no las incluya. */
-const ADMIN_RECOVERY_KEYS = ["configuration", "profiles", "organigrama"];
 
 const FREE_ROUTES = /^\/(|dashboard|logs|traceability|operations|historico-docentes)(\/|$)/;
 
@@ -123,15 +122,6 @@ const ProtectedRoutes = ({ children }: { children: React.ReactNode }) => {
     const matched = VIEW_PERMISSION_ROUTES.find(({ pattern }) => pattern.test(pathname));
 
     if (matched) {
-      // Administrador sin perfil pasa en todas las rutas. Con perfil, su perfil
-      // también lo limita, salvo Configuración y Gestionar perfiles: nunca se
-      // bloquean para un Administrador, para que un perfil mal armado siempre
-      // se pueda corregir (mismo resguardo que ADMIN_RECOVERY_KEYS del inicio).
-      if (role === "Administrador" && (!hasProfile || ADMIN_RECOVERY_KEYS.includes(matched.key))) {
-        setIsVerifying(false);
-        return;
-      }
-
       // Líder/responsable de algo en el PDI: entra a SUS proyectos (y sus
       // subpáginas de evidencias/evaluación) con cualquier rol y perfil.
       if (matched.key === "pdiMine" && asignacionPdiAplica(pdiAsignado, role)) {
@@ -145,14 +135,10 @@ const ProtectedRoutes = ({ children }: { children: React.ReactNode }) => {
         return;
       }
 
-      const levels: string[] = Array.isArray(viewPermissions[matched.key])
-        ? viewPermissions[matched.key]
-        : [];
       const altKey = ROLE_KEY_VARIANTS[matched.key]?.[role];
-      const altLevels: string[] = altKey && Array.isArray(viewPermissions[altKey])
-        ? viewPermissions[altKey]
-        : [];
-      if (levels.length > 0 || altLevels.length > 0) {
+      if (hasViewAccess(viewPermissions, hasProfile, matched.key)
+        || (pathname === "/configuracion" && CONFIGURATION_VIEW_KEYS.some((key) => hasViewAccess(viewPermissions, hasProfile, key)))
+        || (altKey && hasViewAccess(viewPermissions, hasProfile, altKey))) {
         setIsVerifying(false);
         return;
       }
@@ -166,6 +152,7 @@ const ProtectedRoutes = ({ children }: { children: React.ReactNode }) => {
       return;
     }
 
+    setIsVerifying(true);
     showNotification({
       title: "Acceso denegado",
       message: "No tienes permiso para acceder a esta página",

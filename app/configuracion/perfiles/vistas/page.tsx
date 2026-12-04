@@ -45,7 +45,7 @@ import {
   IconUserPlus,
   IconUsersGroup,
 } from "@tabler/icons-react";
-import { useRole } from "@/app/context/RoleContext";
+import { useViewPermission } from "@/app/hooks/useViewPermission";
 import { useUnsavedChanges } from "@/app/context/UnsavedChangesContext";
 
 interface ViewOption {
@@ -152,13 +152,10 @@ export default function PositionViewsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session } = useSession();
-  const { userRole, viewPermissions } = useRole();
+  const { canManage } = useViewPermission("profiles");
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  const isAdmin = userRole === "Administrador";
   const { setHasChanges, confirmNavigation } = useUnsavedChanges();
-  const profilesPermission = viewPermissions["profiles"] || [];
-  const canManage = isAdmin || profilesPermission.includes("Gestionar") || profilesPermission.includes("Administrar");
   const profileId = searchParams?.get("perfil")?.trim() || "";
   const position = searchParams?.get("cargo")?.trim() || "";
   const isProfileMode = Boolean(profileId);

@@ -34,6 +34,7 @@ import classes from "./Navbar.module.css";
 import { IconCalendarStats, IconDoorExit, IconHome, IconSubtask, IconSwitch3, IconHelp } from "@tabler/icons-react";
 import axios from "axios";
 import MiroEye from "../MiroEye";
+import { profileNavigationLinks } from "@/app/utils/profileNavigation";
 
 type LinkItem = {
   link: string;
@@ -98,7 +99,7 @@ export default function Navbar() {
   const [opened, { toggle }] = useDisclosure(false);
   const [modalOpened, setModalOpened] = useState(false);
   const [availableRoles, setAvailableRoles] = useState<string[]>([]);
-  const { userRole, setUserRole, viewPermissions, setViewPermissions, setUserAccessProfiles, setAllowedDependencies, setAllowedDimensions } = useRole();
+  const { userRole, setUserRole, viewPermissions, hasProfile, permissionsLoaded, setViewPermissions, setUserAccessProfiles, setAllowedDependencies, setAllowedDimensions } = useRole();
   const { selectedPeriodId, setSelectedPeriodId, availablePeriods } = usePeriod();
   const [roleMenuOpened, setRoleMenuOpened] = useState(false);
   const [manageMenuOpened, setManageMenuOpened] = useState(false);
@@ -210,6 +211,8 @@ export default function Navbar() {
     users:                    { link: "/admin/users",                  label: "Usuarios" },
     configuration:            { link: "/configuracion",                label: "Configuración" },
     profiles:                 { link: "/configuracion/perfiles",       label: "Perfiles" },
+    organigrama:              { link: "/configuracion/organigrama",    label: "Organigrama" },
+    homeSettings:             { link: "/admin/homeSettings",          label: "Ajustes Página Inicial" },
     snies:                    { link: "/snies/templates",              label: "SNIES" },
     cna:                      { link: "/cna/templates",                label: "CNA" },
     supportTemplates:         { link: "/apoyos-plantillas",            label: "Cruce de apoyos" },
@@ -218,6 +221,11 @@ export default function Navbar() {
     pdiDashboard:             { link: "/pdi/dashboard",                label: "Tablero PDI" },
     pdiForms:                 { link: "/pdi/formularios",              label: "Formularios PDI" },
     pdiCharts:                { link: "/pdi/graficas",                 label: "Gráficas PDI" },
+    pdiResponsable:           { link: "/pdi/mis-indicadores",          label: "PDI" },
+    pdiMineResponsable:       { link: "/pdi/mis-indicadores",          label: "Mis proyectos PDI" },
+    pdiDashboardResponsable:  { link: "/pdi/dashboard",                label: "Tablero PDI" },
+    pdiFormsResponsable:      { link: "/pdi/formularios",              label: "Formularios PDI" },
+    pdiChartsResponsable:     { link: "/pdi/graficas",                 label: "Gráficas PDI" },
   };
 
   const permissionLinks = Object.entries(viewPermissions)
@@ -225,10 +233,7 @@ export default function Navbar() {
     .map(([key]) => VIEW_LINK_MAP[key])
     .filter(Boolean) as LinkItem[];
 
-  // Combinar: base + permisos de cargo sin duplicar
-  const existingLinks = new Set(baseLinks.map((l) => l.link));
-  const extraLinks = permissionLinks.filter((l) => !existingLinks.has(l.link));
-  const links = [...baseLinks, ...extraLinks];
+  const links = profileNavigationLinks(baseLinks, permissionsLoaded ? permissionLinks : [], hasProfile || !permissionsLoaded);
 
   const homeLink = home.map((link: LinkItem) => (
     <Link href={link.link} key={link.label} passHref>

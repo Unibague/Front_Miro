@@ -36,6 +36,16 @@ test('Administrador respeta Ver y Gestionar por vista en lugar de gestionar siem
   assert.deepEqual(useViewPermission('pdiCharts'), { canView: false, canManage: false });
 });
 
+test('perfil de PDI lectura no obtiene Configuración, Perfiles ni Organigrama por ser Administrador', () => {
+  const state = { userRole: 'Administrador', hasProfile: true, permissionsLoaded: true, viewPermissions: { pdi: ['Ver'] } };
+  const { useViewPermission } = hooks(state);
+  for (const key of ['configuration', 'profiles', 'organigrama', 'users']) {
+    assert.deepEqual(useViewPermission(key), { canView: false, canManage: false });
+  }
+  state.viewPermissions.profiles = ['Ver'];
+  assert.deepEqual(useViewPermission('profiles'), { canView: true, canManage: false });
+});
+
 test('no abre gestión mientras se cargan permisos y conserva el administrador sin perfil', () => {
   const state = { userRole: 'Administrador', hasProfile: false, permissionsLoaded: false, viewPermissions: {} };
   const { useViewPermission } = hooks(state);

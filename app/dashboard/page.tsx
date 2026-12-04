@@ -15,6 +15,7 @@ import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { paramId } from "@/app/utils/routeParams";
 import { processesMenRoutes } from "@/app/processes-MEN/config/routes";
 import { asignacionPdiAplica } from "@/app/hooks/usePdiAccess";
+import { hasViewAccess, CONFIGURATION_VIEW_KEYS } from "@/app/utils/profileNavigation";
 
 
 const GESTION_REPORTES_KEYS = [
@@ -36,7 +37,7 @@ const RESPONSIBLE_ADMIN_KEYS = [
   "childDependenciesTemplates", "childDependenciesTemplatesAdmin",
   "childDependenciesReports", "childDependenciesReportsAdmin",
 ];
-const CONFIGURATION_KEYS = ["configuration", "users", "profiles", "homeSettings"];
+const CONFIGURATION_KEYS = CONFIGURATION_VIEW_KEYS;
 
 const DashboardPage = () => {
   const { data: session, status } = useSession();
@@ -72,9 +73,6 @@ const DashboardPage = () => {
   const userEmail = session?.user?.email ?? "";
   const showSupportTemplatesModule = false;
 
-  const hasViewPermission = (key: string) =>
-    Array.isArray(viewPermissions[key]) && viewPermissions[key].length > 0;
-
   // El rol es el limite: si el rol de la persona no esta en "roles", no ve el
   // modulo sin importar lo que diga su perfil (el perfil no puede dar MAS
   // acceso del que el rol permite, solo filtrar DENTRO de lo que el rol ya
@@ -84,14 +82,6 @@ const DashboardPage = () => {
   // vistas"). Si no tiene perfil, ve todo lo que su rol permite, como antes
   // de que existiera el sistema de perfiles.
 
-  // Unico resguardo: un Administrador siempre puede llegar a "Gestionar
-  // perfiles" (y a la tarjeta "Configuración" que la contiene), sin importar
-  // como este configurado su propio perfil. Sin esto, un perfil mal armado
-  // podria dejar a un Administrador sin ninguna forma de corregirlo desde la
-  // interfaz. El organigrama también es una vista exclusiva de Administrador
-  // que no depende del perfil.
-  const ADMIN_RECOVERY_KEYS = ["configuration", "profiles", "organigrama"];
-
   // El rol base "Usuario" no tiene una entrada propia en "Gestionar vistas"
   // (ningun perfil puede otorgar estas llaves), asi que si se dejaran sujetas
   // al filtro de perfil, un Usuario con perfil asignado nunca las veria. Se
@@ -100,10 +90,8 @@ const DashboardPage = () => {
 
   const canSee = (key: string, roles: string[]) => {
     if (!roles.includes(userRole)) return false;
-    if (userRole === "Administrador" && ADMIN_RECOVERY_KEYS.includes(key)) return true;
     if (userRole === "Usuario" && USUARIO_ALWAYS_VISIBLE_KEYS.includes(key)) return true;
-    if (hasProfile) return hasViewPermission(key);
-    return true;
+    return hasViewAccess(viewPermissions, hasProfile, key);
   };
 
   // Para tarjetas "entrada de modulo": deben verse si el usuario puede ver
