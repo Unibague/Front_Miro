@@ -187,7 +187,7 @@ export const LABEL_PROCESO: Record<string, string> = {
 };
 
 /** Periodicidad de admisión (programa académico) */
-export const PERIODICIDAD_ADMISION = ["Anual", "Semestral", "Trimestral", "Bimensual", "Mensual"] as const;
+export const PERIODICIDAD_ADMISION = ["Anual", "Semestral", "Cuatrimestral", "Trimestral", "Bimensual", "Mensual"] as const;
 
 export const COLOR_PROCESO: Record<string, string> = {
   RC: "#74c0fc",
