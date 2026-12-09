@@ -864,7 +864,7 @@ const ProcessesMenPage = () => {
       .then((r) => setReminders(Array.isArray(r.data) ? r.data : []))
       .catch((e) => console.error("Error cargando recordatorios:", e))
       .finally(() => setLoadingReminders(false));
-  }, [puedeGestionarProcesosMen, activeSection, remFacultad, remPrograma, remNivel, facultades, programas]);
+  }, [puedeGestionarProcesosMen, activeSection, remFacultad, remPrograma, remNivel, facultades, programas, procesos]);
 
   useEffect(() => {
     if (!puedeGestionarProcesosMen || activeSection !== "historial") return;
@@ -1464,8 +1464,13 @@ const ProcessesMenPage = () => {
     setEliminandoProceso(true);
     setErrorEliminarProceso(null);
     try {
-      await axios.delete(`${process.env.NEXT_PUBLIC_API_URL}/processes/${id}`);
-      setProcesos(previous => previous.filter(proceso => proceso._id !== id));
+      const { data } = await axios.delete(`${process.env.NEXT_PUBLIC_API_URL}/processes/${id}`);
+      setProcesos(previous => {
+        const restantes = previous.filter(proceso => proceso._id !== id);
+        return data.alerta && !restantes.some(proceso => proceso._id === data.alerta._id)
+          ? [...restantes, data.alerta]
+          : restantes;
+      });
       setFases(previous => previous.filter(fase => fase.proceso_id !== id));
       setProcesoAEliminar(null);
     } catch (error) {
